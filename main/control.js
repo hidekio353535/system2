@@ -1897,6 +1897,10 @@ function edit_meisai(_id, _slipno) {
 			//削除ボタン insert_line_middle_btn
 			$(".del_line_btn").unbind("click");
 			$(".del_line_btn").bind("click", function() {
+				//保存中に削除すると合計金額が更新されない為、受け付けない
+				if(is_meisai_saving())
+					return;
+
 				var idx = $(".del_line_btn").index(this);
 				var id = $("."+MEISAI_ID_FIELD[_slipno]).eq(idx).val();
 				
@@ -1916,6 +1920,10 @@ function edit_meisai(_id, _slipno) {
 			//一括削除ボタンイベント
 			$(".meisai_del_btn").unbind("click");
 			$(".meisai_del_btn").click(function() {
+				//保存中に削除すると合計金額が更新されない為、受け付けない
+				if(is_meisai_saving())
+					return;
+
 				r = confirm("削除してもよろしいですか？");
 				if(r) {
 					get_del_meisai(_slipno);	
@@ -2582,6 +2590,18 @@ function check_hat_limit(_sid) {
 */
 }
 
+//金額欄が画面上で変更された場合のみ更新用SQLを返す(古い画面からの保存で上書きされるのを防ぐ)
+function changed_kingaku_sql(_slipno, _clm, _i) {
+	var elm = $(".slip-area:eq("+_slipno+") ."+_clm).eq(_i);
+	var val = to_num(h(elm.val()));
+
+	//defaultValue:画面を表示した時点の値
+	if(val == to_num(h(elm.prop("defaultValue"))))
+		return "";
+
+	return _clm + " = '" + val + "',";
+}
+
 /**********************************************************************
  *
  * 	slipを更新
@@ -2607,8 +2627,7 @@ function update_slip(_id, _slipno) {
 					sql += ",";
 					sql += "s_date = '"+ h($(".slip-area:eq("+_slipno+") .s_date").eq(i).val()) + "'";
 					sql += ",";
-					sql += "s_moto_invoice = '"+ to_num(h($(".slip-area:eq("+_slipno+") .s_moto_invoice").eq(i).val())) + "'";
-					sql += ",";
+					//見積金額(s_moto_invoice)は明細保存時のみ更新する(古い画面からの保存で上書きされるのを防ぐ)
 					sql += "s_biko = '"+ h($(".slip-area:eq("+_slipno+") .s_biko").eq(i).val()) + "'";
 					break;
 				case 1:
@@ -2622,10 +2641,8 @@ function update_slip(_id, _slipno) {
 					sql += ",";
 					sql += "s_shime_date = '"+ h($(".slip-area:eq("+_slipno+") .s_shime_date").eq(i).val()) + "'";
 					sql += ",";
-					sql += "s_moto_invoice = '"+ to_num(h($(".slip-area:eq("+_slipno+") .s_moto_invoice").eq(i).val())) + "'";
-					sql += ",";
-					sql += "s_invoice = '"+ to_num(h($(".slip-area:eq("+_slipno+") .s_invoice").eq(i).val()))+ "'";
-					sql += ",";
+					//元請受注額(s_moto_invoice)は明細保存時のみ更新する
+					sql += changed_kingaku_sql(_slipno, "s_invoice", i);
 					sql += "s_biko = '"+ h($(".slip-area:eq("+_slipno+") .s_biko").eq(i).val()) + "'";
 					break;
 				case 2:
@@ -2639,8 +2656,7 @@ function update_slip(_id, _slipno) {
 					sql += ",";
 					sql += "s_end_date = '"+ h($(".slip-area:eq("+_slipno+") .s_end_date").eq(i).val()) + "'";
 					sql += ",";
-					sql += "s_hattyu = '"+ to_num(h($(".slip-area:eq("+_slipno+") .s_hattyu").eq(i).val())) + "'";
-					sql += ",";
+					sql += changed_kingaku_sql(_slipno, "s_hattyu", i);
 					sql += "s_biko = '"+ h($(".slip-area:eq("+_slipno+") .s_biko").eq(i).val()) + "'";
 					sql += ",";
 					sql += "s_f_year = '"+ h($(".slip-area:eq("+_slipno+") .s_f_year").eq(i).val()) + "'";
@@ -2663,8 +2679,7 @@ function update_slip(_id, _slipno) {
 					sql += ",";
 					sql += "s_end_date = '"+ h($(".slip-area:eq("+_slipno+") .s_end_date").eq(i).val()) + "'";
 					sql += ",";
-					sql += "s_hattyu = '"+ to_num(h($(".slip-area:eq("+_slipno+") .s_hattyu").eq(i).val())) + "'";
-					sql += ",";
+					sql += changed_kingaku_sql(_slipno, "s_hattyu", i);
 					sql += "s_biko = '"+ h($(".slip-area:eq("+_slipno+") .s_biko").eq(i).val()) + "'";
 					sql += ",";
 					sql += "s_yotei_id = '"+ h($(".slip-area:eq("+_slipno+") .s_yotei_id").eq(i).val()) + "'";
@@ -2825,12 +2840,26 @@ function update_slip(_id, _slipno) {
 	return sql;
 }
 
+//明細保存中フラグ(保存ボタン連打による明細の重複登録を防ぐ)
+var meisai_saving = false;
+
+//明細保存中ならメッセージを表示してtrueを返す
+function is_meisai_saving() {
+	if(meisai_saving)
+		confirm_box2("保存中です。完了してから操作して下さい。");
+
+	return meisai_saving;
+}
+
 /**********************************************************************
  *
  * 	meisaiを更新
  *
  **********************************************************************/
 function update_meisai(_id, _slipno) {
+
+	if(is_meisai_saving())
+		return false;
 
 /*
 	//発注限界チェック
@@ -2957,6 +2986,7 @@ function update_meisai(_id, _slipno) {
 	//write_debug(sql);
 
 	if(sql != '') {
+		meisai_saving = true;
 		$.ajaxPrefilter(function (options, originalOptions, jqXHR) {
 			if(originalOptions.type.toLowerCase() == 'post'){        
 				options.data = jQuery.param($.extend(originalOptions.data||{}, {
@@ -2972,6 +3002,8 @@ function update_meisai(_id, _slipno) {
 			type:		"post",
 			headers: 	{"pragma": "no-cache"},
 			success:	function(data, textStatus) {
+				//以降の画面処理でエラーになっても再保存できるよう先に解除する
+				meisai_saving = false;
 				if(data != "fail") {
 					show_success("保存が成功しました。");
 	//----------------------個別領域 ここから----------------------------
@@ -2989,6 +3021,7 @@ function update_meisai(_id, _slipno) {
 				}
 			},
 			complete:	function(data, textStatus) {
+				meisai_saving = false;
 			},
 			error:		function(data, textStatus) {
 				show_fail("保存が失敗しました。", textStatus);
